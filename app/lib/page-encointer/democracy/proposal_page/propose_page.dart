@@ -349,7 +349,9 @@ class _ProposePageState extends State<ProposePage> {
                           onChanged: (ProposalActionIdentifier? newValue) {
                             setState(() {
                               selectedAction = newValue!;
-                              selectedAsset = AssetToSpend.usdc;
+                              if (!selectedAction.allowedAssets().contains(selectedAsset)) {
+                                selectedAsset = AssetToSpend.usdc;
+                              }
                               _updateAllowedScopes();
                             });
                           },
@@ -650,27 +652,21 @@ class _ProposePageState extends State<ProposePage> {
   }
 
   Widget issueSwapAssetOptionInput() {
-    final unallocatedTreasuryFunds = assetTreasuryUnallocatedLiquidity();
+    final unallocatedTreasuryFunds = assetTreasuryUnallocatedLiquidity(fractionalLimit: maxTreasuryPayoutFraction);
 
     final store = context.read<AppStore>();
     final l10n = context.l10n;
 
     return Column(children: [
-      selectAssetDropDown(l10n.proposalFieldAssetToSwap(store.encointer.community!.symbol!), const [AssetToSpend.usdc]),
+      selectAssetDropDown(l10n.proposalFieldAssetToSwap(store.encointer.community!.symbol!)),
       ...issueSwapOptionInput(selectedAsset.name.toUpperCase(), unallocatedTreasuryFunds, true),
     ]);
   }
 
-  double assetTreasuryUnallocatedLiquidity() {
-    final unallocated =
-        maxTreasuryPayoutFraction * Fmt.bigIntToDouble(assetTreasuryLiquidity(selectedAsset), selectedAsset.decimals);
+  double assetTreasuryUnallocatedLiquidity({double? fractionalLimit}) {
+    final limit = normalizeLimit(fractionalLimit);
+    final unallocated = limit * Fmt.bigIntToDouble(assetTreasuryLiquidity(selectedAsset), selectedAsset.decimals);
     return max(0, unallocated);
-  }
-
-  double assetTreasurySpendableLiquidity() {
-    final balance = localTreasuryBalancesOnAHK[selectedAsset]!;
-    final spendable = balance - pendingAssetSpends[selectedAsset]! - selectedAsset.remoteFeeReserve;
-    return max(0, Fmt.bigIntToDouble(spendable, selectedAsset.decimals));
   }
 
   double nativeTreasuryUnallocatedLiquidity({double? fractionalLimit}) {
@@ -822,15 +818,16 @@ class _ProposePageState extends State<ProposePage> {
 
   Widget spendAssetInput(BuildContext context) {
     final l10n = context.l10n;
-    final maxSpend = assetTreasurySpendableLiquidity();
+    final maxSpend = assetTreasuryUnallocatedLiquidity();
 
     return Column(children: [
-      selectAssetDropDown(l10n.proposalFieldAssetToSpend, AssetToSpend.values),
+      selectAssetDropDown(l10n.proposalFieldAssetToSpend),
       ...spendInputWidgets(selectedAsset.symbol, maxSpend),
     ]);
   }
 
-  Widget selectAssetDropDown(String assetDropDownLabel, List<AssetToSpend> assets) {
+  Widget selectAssetDropDown(String assetDropDownLabel) {
+    final assets = selectedAction.allowedAssets();
     return DropdownButtonFormField<AssetToSpend>(
         initialValue: selectedAsset,
         decoration: InputDecoration(
@@ -1306,7 +1303,8 @@ class _ProposePageState extends State<ProposePage> {
     return localTreasuryBalancesOnAHK[asset]! -
         swapAssetOptions[asset]! -
         pendingSwapAssetOptions[asset]! -
-        pendingAssetSpends[asset]!;
+        pendingAssetSpends[asset]! -
+        asset.remoteFeeReserve;
   }
 }
 

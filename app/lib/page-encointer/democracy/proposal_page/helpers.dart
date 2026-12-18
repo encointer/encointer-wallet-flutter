@@ -123,6 +123,21 @@ extension PropsalActionExt on ProposalActionIdentifier {
     };
   }
 
+  List<AssetToSpend> allowedAssets() {
+    return switch (this) {
+      ProposalActionIdentifier.spendAsset => AssetToSpend.values,
+      ProposalActionIdentifier.issueSwapAssetOption => const [AssetToSpend.usdc],
+      ProposalActionIdentifier.addLocation => const [],
+      ProposalActionIdentifier.removeLocation => const [],
+      ProposalActionIdentifier.updateDemurrage => const [],
+      ProposalActionIdentifier.updateNominalIncome => const [],
+      ProposalActionIdentifier.setInactivityTimeout => const [],
+      ProposalActionIdentifier.petition => const [],
+      ProposalActionIdentifier.spendNative => const [],
+      ProposalActionIdentifier.issueSwapNativeOption => const [],
+    };
+  }
+
   String localizedStr(AppLocalizations l10n, String cidSymbol, AssetToSpend asset) {
     return switch (this) {
       ProposalActionIdentifier.addLocation => l10n.proposalTypeAddLocation,

@@ -66,7 +66,7 @@ VersionedLocatableAsset ksmOnAssetHub = V5(
   assetId: AssetToSpend.ksm.assetId,
 );
 
-BigInt ksmRemoteFeeReserve = BigInt.from(10).pow(ertDecimals - 2);
+BigInt ksmRemoteFeeReserve = BigInt.from(5) * BigInt.from(10).pow(ertDecimals - 2);
 
 /// USDC Foreign Asset on Kusama Asset Hub
 /// From runtime integration tests:
