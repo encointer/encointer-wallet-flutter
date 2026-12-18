@@ -113,20 +113,14 @@ class _ProposePageState extends State<ProposePage> {
   List<ProposalActionIdWithScope> enactmentQueue = [];
   BigInt globalTreasuryBalance = BigInt.zero;
   BigInt localTreasuryBalance = BigInt.zero;
-  BigInt localTreasuryBalanceOnAHK = BigInt.zero;
+  Map<AssetToSpend, BigInt> localTreasuryBalancesOnAHK = zeroAmountPerAsset();
 
   BigInt pendingGlobalSpends = BigInt.zero;
   BigInt pendingLocalSpends = BigInt.zero;
 
-  Map<AssetToSpend, BigInt> swapAssetOptions = {
-    AssetToSpend.usdc: BigInt.zero,
-  };
-  Map<AssetToSpend, BigInt> pendingSwapAssetOptions = {
-    AssetToSpend.usdc: BigInt.zero,
-  };
-  Map<AssetToSpend, BigInt> pendingAssetSpends = {
-    AssetToSpend.usdc: BigInt.zero,
-  };
+  Map<AssetToSpend, BigInt> swapAssetOptions = zeroAmountPerAsset();
+  Map<AssetToSpend, BigInt> pendingSwapAssetOptions = zeroAmountPerAsset();
+  Map<AssetToSpend, BigInt> pendingAssetSpends = zeroAmountPerAsset();
 
   @override
   void initState() {
@@ -224,11 +218,14 @@ class _ProposePageState extends State<ProposePage> {
 
     await assetHubApi.ensureReady();
 
+    final localTreasuryBalanceRequestsOnAHK =
+        AssetToSpend.values.map((asset) => asset.balanceOfEncointerAccount(assetHubApi.api, localTreasuryAccount));
+
     final futures = await Future.wait([
       webApi.encointer.getProposalEnactmentQueue(),
       webApi.assets.getBalanceOf(globalTreasuryAccount),
       webApi.assets.getBalanceOf(localTreasuryAccount),
-      assetHubApi.api.getForeignAssetBalanceOfEncointerAccount(localTreasuryAccount, selectedAsset.assetId),
+      Future.wait(localTreasuryBalanceRequestsOnAHK),
       webApi.encointer.getSwapNativeOptions(chosenCid),
       webApi.encointer.getSwapAssetOptions(chosenCid)
     ]);
@@ -237,7 +234,7 @@ class _ProposePageState extends State<ProposePage> {
     final queuedProposalIds = futures[0] as List<BigInt>;
     final globalTreasuryAccountDataOnEncointer = futures[1] as et.AccountData;
     final localTreasuryAccountDataOnEncointer = futures[2] as et.AccountData;
-    final localTreasuryAssetBalanceOnAHK = futures[3] as BigInt;
+    final localTreasuryAssetBalancesOnAHK = Map.fromIterables(AssetToSpend.values, futures[3] as List<BigInt>);
     final swapNativeOptions = futures[4] as List<et.SwapNativeOption>;
     final swapAssetOptions = futures[5] as List<et.SwapAssetOption>;
 
@@ -297,7 +294,7 @@ class _ProposePageState extends State<ProposePage> {
           .toList();
       globalTreasuryBalance = globalTreasuryAccountDataOnEncointer.free;
       localTreasuryBalance = localTreasuryAccountDataOnEncointer.free;
-      localTreasuryBalanceOnAHK = localTreasuryAssetBalanceOnAHK;
+      localTreasuryBalancesOnAHK = localTreasuryAssetBalancesOnAHK;
 
       pendingGlobalSpends = globalSpends;
       pendingLocalSpends = localSpends + openSwapNativeAmount;
@@ -352,6 +349,7 @@ class _ProposePageState extends State<ProposePage> {
                           onChanged: (ProposalActionIdentifier? newValue) {
                             setState(() {
                               selectedAction = newValue!;
+                              selectedAsset = AssetToSpend.usdc;
                               _updateAllowedScopes();
                             });
                           },
@@ -658,7 +656,7 @@ class _ProposePageState extends State<ProposePage> {
     final l10n = context.l10n;
 
     return Column(children: [
-      selectAssetDropDown(l10n.proposalFieldAssetToSwap(store.encointer.community!.symbol!)),
+      selectAssetDropDown(l10n.proposalFieldAssetToSwap(store.encointer.community!.symbol!), const [AssetToSpend.usdc]),
       ...issueSwapOptionInput(selectedAsset.name.toUpperCase(), unallocatedTreasuryFunds, true),
     ]);
   }
@@ -667,6 +665,12 @@ class _ProposePageState extends State<ProposePage> {
     final unallocated =
         maxTreasuryPayoutFraction * Fmt.bigIntToDouble(assetTreasuryLiquidity(selectedAsset), selectedAsset.decimals);
     return max(0, unallocated);
+  }
+
+  double assetTreasurySpendableLiquidity() {
+    final balance = localTreasuryBalancesOnAHK[selectedAsset]!;
+    final spendable = balance - pendingAssetSpends[selectedAsset]! - selectedAsset.remoteFeeReserve;
+    return max(0, Fmt.bigIntToDouble(spendable, selectedAsset.decimals));
   }
 
   double nativeTreasuryUnallocatedLiquidity({double? fractionalLimit}) {
@@ -818,27 +822,27 @@ class _ProposePageState extends State<ProposePage> {
 
   Widget spendAssetInput(BuildContext context) {
     final l10n = context.l10n;
-    final maxSpend = assetTreasuryUnallocatedLiquidity();
+    final maxSpend = assetTreasurySpendableLiquidity();
 
     return Column(children: [
-      selectAssetDropDown(l10n.proposalFieldAssetToSpend),
+      selectAssetDropDown(l10n.proposalFieldAssetToSpend, AssetToSpend.values),
       ...spendInputWidgets(selectedAsset.symbol, maxSpend),
     ]);
   }
 
-  Widget selectAssetDropDown(String assetDropDownLabel) {
+  Widget selectAssetDropDown(String assetDropDownLabel, List<AssetToSpend> assets) {
     return DropdownButtonFormField<AssetToSpend>(
         initialValue: selectedAsset,
         decoration: InputDecoration(
           labelText: assetDropDownLabel,
         ),
-        items: AssetToSpend.values.map((asset) {
+        items: assets.map((asset) {
           return DropdownMenuItem(
             value: asset,
             child: Text(asset.symbol),
           );
         }).toList(),
-        onChanged: AssetToSpend.values.length > 1
+        onChanged: assets.length > 1
             ? (AssetToSpend? newValue) {
                 if (newValue != null) {
                   setState(() {
@@ -1154,7 +1158,7 @@ class _ProposePageState extends State<ProposePage> {
         final maybeCid = selectedScope.isLocal ? cid : null;
         final ben = beneficiary!.pubKey;
 
-        final amount = swapLimit();
+        final amount = double.tryParse(amountController.text)!;
         return SpendAsset(maybeCid, hex.decode(ben.replaceFirst('0x', '')),
             BigInt.from(amount * pow(10, selectedAsset.decimals)), selectedAsset.versionedLocatableAsset);
 
@@ -1263,7 +1267,7 @@ class _ProposePageState extends State<ProposePage> {
     // Asset treasury (Asset Hub)
     if (selectedAction == ProposalActionIdentifier.spendAsset ||
         selectedAction == ProposalActionIdentifier.issueSwapAssetOption) {
-      return Fmt.token(localTreasuryBalanceOnAHK, selectedAsset.decimals);
+      return Fmt.token(localTreasuryBalancesOnAHK[selectedAsset]!, selectedAsset.decimals);
     }
 
     return null;
@@ -1299,10 +1303,10 @@ class _ProposePageState extends State<ProposePage> {
   }
 
   BigInt assetTreasuryLiquidity(AssetToSpend asset) {
-    return localTreasuryBalanceOnAHK -
-        swapAssetOptions[selectedAsset]! -
-        pendingSwapAssetOptions[selectedAsset]! -
-        pendingAssetSpends[selectedAsset]!;
+    return localTreasuryBalancesOnAHK[asset]! -
+        swapAssetOptions[asset]! -
+        pendingSwapAssetOptions[asset]! -
+        pendingAssetSpends[asset]!;
   }
 }
 

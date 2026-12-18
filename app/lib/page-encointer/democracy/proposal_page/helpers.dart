@@ -93,7 +93,7 @@ List<ProposalActionIdentifier> supportedProposalIds(bool developerMode) {
     ProposalActionIdentifier.petition,
     ProposalActionIdentifier.spendNative,
     if (developerMode) ProposalActionIdentifier.issueSwapNativeOption,
-    if (developerMode) ProposalActionIdentifier.spendAsset,
+    ProposalActionIdentifier.spendAsset,
     ProposalActionIdentifier.issueSwapAssetOption,
   ];
 }
@@ -112,11 +112,11 @@ extension PropsalActionExt on ProposalActionIdentifier {
       ProposalActionIdentifier.updateDemurrage => [ProposalScope.local],
       ProposalActionIdentifier.updateNominalIncome => [ProposalScope.local],
       ProposalActionIdentifier.issueSwapNativeOption => [ProposalScope.local],
+      ProposalActionIdentifier.spendAsset => [ProposalScope.local],
 
       // Global or Local allowed (first value is the default)
       ProposalActionIdentifier.petition => [ProposalScope.local, ProposalScope.global],
       ProposalActionIdentifier.spendNative => [ProposalScope.local, ProposalScope.global],
-      ProposalActionIdentifier.spendAsset => [ProposalScope.local, ProposalScope.global],
 
       // Only local for now, but later global might be possible
       ProposalActionIdentifier.issueSwapAssetOption => [ProposalScope.local],
